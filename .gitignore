@@ -1,0 +1,23 @@
+# Course guidelines PDF (kept local, not versioned)
+CBD_Project_Guidelines_V2 (1).pdf
+
+# Local database backups and dumps
+*.dump
+*.backup
+*.sql.bak
+recovery/backups/
+
+# Secrets and local environment files
+.env
+.env.*
+.pgpass
+
+# Dependencies
+node_modules/
+
+# OS and editor metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
