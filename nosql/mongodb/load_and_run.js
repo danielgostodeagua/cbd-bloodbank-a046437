@@ -47,7 +47,7 @@ for (let i = 1; i <= 120; i++) {
   const version = versions[i % 2];
   const isDeferred = i % 5 === 0 || i % 13 === 0;
   const hasTravel = i % 3 === 0;
-  const country = countries[i % countries.length];
+  const country = countries[(i * 7 + Math.floor(i / 5)) % countries.length];
   const isRiskZone = country === "Brazil" || country === "Angola" || country === "Morocco";
   const hb = isDeferred && i % 2 === 0
     ? Number((11.4 + (i % 9) * 0.1).toFixed(1))
@@ -97,7 +97,7 @@ const severities = ["mild", "mild", "mild", "moderate", "severe"];
 const reactionDocs = [];
 
 for (let i = 1; i <= 25; i++) {
-  const formIdx = (i * 4) % screeningDocs.length;
+  const formIdx = (i * 5 + Math.floor(i / 3)) % screeningDocs.length;
   const form = screeningDocs[formIdx];
   const severity = severities[i % severities.length];
 
