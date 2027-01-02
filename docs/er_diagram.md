@@ -1,4 +1,4 @@
-# Entity-Relationship Diagram — Blood Bank & Hospital Distribution
+# Entity-Relationship Diagram: Blood Bank & Hospital Distribution
 
 Rendered with Mermaid (`erDiagram`). All tables belong to the dedicated PostgreSQL schema `bloodbank`.
 
@@ -159,4 +159,4 @@ erDiagram
 - **`request_allocations.unit_id`** is non-unique across full history (so released bags can be re-allocated later), but enforced unique among active allocations (`allocation_status IN ('reserved','dispatched','transfused')`) via a partial unique index.
 - **`audit_log`** is intentionally detached from business tables (no foreign keys) so audit entries remain intact even if records change or are later archived; it stores `table_name`, `record_pk`, and JSONB row snapshots.
 - **Derived columns maintained by triggers:** `storage_units.current_unit_count` and `blood_requests.allocated_units`.
-- **NoSQL complements (Part F):** donor screening questionnaires/lab reports live in MongoDB (linked logically by `donor_code` / `donation_id`), and minute-by-minute temperature/humidity telemetry lives in the time-series database (linked logically by `storage_unit_id` / `code`).
+- **NoSQL complements (Part F):** donor screening questionnaires and adverse reaction incidents live in MongoDB (linked logically by `donor_code` / `donation_id`), and 10-minute temperature/humidity telemetry lives in InfluxDB (linked logically by `storage_unit_code` / `center_code`).

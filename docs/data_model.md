@@ -1,4 +1,4 @@
-# Data Model — Blood Bank & Hospital Distribution Platform
+# Data Model: Blood Bank & Hospital Distribution Platform
 
 > **Scope note:** All donors, centers, hospitals, blood units, and clinical records in this project are **100% synthetic/fictional**. No real personal or patient data is used.
 
@@ -25,7 +25,7 @@ This platform manages the end-to-end lifecycle of donated blood in a regional bl
 - **BR-09 (Request fulfillment tracking):** `allocated_units` on `blood_requests` must stay between `0` and `quantity_requested` (`CHECK` + trigger), and `needed_by >= requested_at`.
 - **BR-10 (Auditability & retention):** Clinical and traceability records cannot be hard-deleted while referenced (`ON DELETE RESTRICT`). Critical mutations are captured in `audit_log`.
 
-## 3. Relational Schema (PostgreSQL — Schema `bloodbank`)
+## 3. Relational Schema (PostgreSQL, Schema `bloodbank`)
 
 All 11 tables live in the dedicated schema `bloodbank` (outside `public`).
 
@@ -216,24 +216,24 @@ All tables satisfy **First, Second, and Third Normal Form (3FN)**: atomic column
 
 Three deliberate denormalizations are introduced and explicitly justified:
 
-1. **`storage_units.current_unit_count`** — derived count of bags currently stored in each unit (`status IN ('quarantine','available','reserved')`). Maintained by a trigger on `blood_units`. Justification: enables O(1) capacity validation and instant dashboard reads without scanning 10 000+ rows on every insert or transfer.
-2. **`blood_requests.allocated_units`** — derived count of active allocations (`'reserved'`, `'dispatched'`, `'transfused'`) for each request. Maintained by a trigger on `request_allocations`. Justification: allows a declarative `CHECK (allocated_units <= quantity_requested)` guard and fast pending-request queries.
-3. **`blood_units.blood_group_id`** — technically derivable via `donation_id → donor_id → blood_group_id`. Maintained as a **lab-confirmed typing snapshot** validated against the donor's group on insert. Justification: clinical traceability requires recording the typed group directly on the physical bag label (independent of future edits to a donor profile) and dramatically accelerates indexed FEFO compatibility lookups.
+1. **`storage_units.current_unit_count`:** derived count of bags currently stored in each unit (`status IN ('quarantine','available','reserved')`). Maintained by a trigger on `blood_units`. Justification: enables O(1) capacity validation and instant dashboard reads without scanning 10 000+ rows on every insert or transfer.
+2. **`blood_requests.allocated_units`:** derived count of active allocations (`'reserved'`, `'dispatched'`, `'transfused'`) for each request. Maintained by a trigger on `request_allocations`. Justification: allows a declarative `CHECK (allocated_units <= quantity_requested)` guard and fast pending-request queries.
+3. **`blood_units.blood_group_id`:** technically derivable via `donation_id -> donor_id -> blood_group_id`. Maintained as a **lab-confirmed typing snapshot** validated against the donor's group on insert. Justification: clinical traceability requires recording the typed group directly on the physical bag label (independent of future edits to a donor profile) and accelerates indexed FEFO compatibility lookups.
 
 ## 5. `ON DELETE` Policy Justification
 
 - **`RESTRICT` on clinical and traceability foreign keys** (`blood_groups`, `collection_centers`, `storage_units`, `donors`, `donations`, `blood_units`, `hospitals`, `blood_requests`): blood banks are regulated environments where deleting a referenced donor, donation, bag, or hospital would destroy mandatory medical traceability. Records are deactivated (`is_active = FALSE` / `is_eligible = FALSE`) or transitioned (`'discarded'`, `'cancelled'`) instead.
 - **`SET NULL` on `collection_centers.parent_center_id`**: reorganizing or removing a parent regional hub should detach child sites cleanly instead of cascading deletion across the center tree.
 
-## 6. Database Roles (Least Privilege — Planned for `00_roles_schema.sql`)
+## 6. Database Roles (Least Privilege, `sql/00_roles_schema.sql`)
 
-- **`bloodbank_app`**: operational application role — `USAGE` on `bloodbank`, DML (`SELECT`/`INSERT`/`UPDATE`) on operational tables, `EXECUTE` on business functions/procedures, and **no** DDL or destructive `DELETE` on `audit_log`.
-- **`bloodbank_analyst`**: read-only reporting role — `USAGE` on `bloodbank` and `SELECT` strictly on analytical views (no direct write privileges and no access to raw donor personal fields).
+- **`bloodbank_app`**: operational application role with `USAGE` on `bloodbank`, DML (`SELECT`/`INSERT`/`UPDATE`) on operational tables, `EXECUTE` on business functions/procedures, and **no** DDL or destructive `DELETE` on `audit_log`.
+- **`bloodbank_analyst`**: read-only reporting role with `USAGE` on `bloodbank` and `SELECT` strictly on analytical views (no direct write privileges and no access to raw donor personal fields).
 
 ## 7. Polyglot Boundary (PostgreSQL vs. MongoDB vs. Time-Series)
 
 | Store | Data Assigned | Why This Model Fits |
 | :--- | :--- | :--- |
 | **PostgreSQL** | Centers, storage units, donors, donations, blood units, hospitals, requests, allocations, audit log | Strong relational integrity, 3NF, ACID transactions, row-level locking against double allocation |
-| **MongoDB** *(Part F)* | Donor pre-donation screening questionnaires (variable questions by profile/travel history), lab panel reports, post-donation reaction notes | Flexible nested documents, schema evolution without migrations, self-contained event reads |
-| **Time-Series** *(Part F)* | Minute-by-minute temperature (°C) and relative humidity (%) readings from `storage_units` (50 000+ points) | Append-only high-frequency telemetry, efficient time-bucket downsampling and cold-chain breach detection |
+| **MongoDB** *(Part F)* | Donor pre-donation screening questionnaires (`screening_forms`, variable questions by profile/travel history) and post-donation incident logs (`adverse_reactions`) | Flexible nested documents, schema evolution without migrations, self-contained event reads |
+| **Time-Series (InfluxDB)** | 10-minute temperature (°C), relative humidity (%), door-open, and excursion telemetry from `storage_units` (60 480 points) | Append-only high-frequency telemetry, efficient window downsampling and cold-chain breach detection |
