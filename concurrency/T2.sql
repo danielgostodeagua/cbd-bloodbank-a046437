@@ -46,13 +46,11 @@ ROLLBACK;
 -- =============================================================================
 -- Prerequisite: Run [RESET BETWEEN SCENARIOS] and [B-1] in T1.sql first.
 
--- [B-2] T2 calls sp_allocate_unit_to_request on the SAME bag
+-- [B-2] T2 reserves the SAME bag through v_pending_reservations
+--       (invoking sp_allocate_unit_to_request with SELECT ... FOR UPDATE)
 BEGIN;
-CALL sp_allocate_unit_to_request(
-    (SELECT request_id FROM blood_requests WHERE request_code = 'REQ-CONC-H2'),
-    (SELECT unit_id FROM blood_units WHERE unit_code = 'UNT-CONC-O-NEG-01'),
-    NULL
-);
+INSERT INTO v_pending_reservations (request_code, unit_code)
+VALUES ('REQ-CONC-H2', 'UNT-CONC-O-NEG-01');
 -- Expected behavior:
 --   1. While T1 has NOT committed yet, this statement WAITS (blocked on the
 --      row-level lock held by T1 on blood_units WHERE unit_code = 'UNT-CONC-O-NEG-01').

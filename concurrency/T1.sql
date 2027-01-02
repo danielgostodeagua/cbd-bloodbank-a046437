@@ -114,15 +114,13 @@ UPDATE blood_units SET status = 'available' WHERE unit_code = 'UNT-CONC-O-NEG-01
 -- SCENARIO B: THE FIX (SELECT ... FOR UPDATE via sp_allocate_unit_to_request)
 -- =============================================================================
 
--- [B-1] T1 starts transaction and calls sp_allocate_unit_to_request, which
---       acquires an exclusive row lock (FOR UPDATE) on blood_requests first,
---       then on blood_units (UNT-CONC-O-NEG-01).
+-- [B-1] T1 starts transaction and reserves via v_pending_reservations, whose
+--       INSTEAD OF trigger calls sp_allocate_unit_to_request (acquiring an
+--       exclusive row lock FOR UPDATE on blood_requests first, then on
+--       blood_units for UNT-CONC-O-NEG-01).
 BEGIN;
-CALL sp_allocate_unit_to_request(
-    (SELECT request_id FROM blood_requests WHERE request_code = 'REQ-CONC-H1'),
-    (SELECT unit_id FROM blood_units WHERE unit_code = 'UNT-CONC-O-NEG-01'),
-    NULL
-);
+INSERT INTO v_pending_reservations (request_code, unit_code)
+VALUES ('REQ-CONC-H1', 'UNT-CONC-O-NEG-01');
 -- Expected: succeeds, row lock held by T1 until COMMIT/ROLLBACK.
 -- >>> NOW run [B-2] in T2.sql (T2 BLOCKS waiting for T1's row lock!)
 

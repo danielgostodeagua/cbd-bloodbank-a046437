@@ -2,7 +2,7 @@
 -- 05_functions_procedures.sql
 -- Blood Bank & Hospital Distribution Platform
 -- Purpose: Business-logic PL/pgSQL functions (3) and procedures (2) using
---          IN/OUT/INOUT parameters, RETURNS TABLE, explicit cursor WITH HOLD,
+--          IN/OUT/INOUT parameters, RETURNS TABLE, explicit cursor,
 --          RAISE EXCEPTION, specific EXCEPTION handler, and COMMIT control.
 -- Requirements: B1, B2, B3, B4, B5
 -- Target: PostgreSQL 16+
@@ -115,6 +115,8 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 STABLE
+SECURITY DEFINER
+SET search_path = bloodbank, pg_catalog
 AS $$
 DECLARE
     v_recipient_group_id SMALLINT;
@@ -192,6 +194,8 @@ RETURNS TABLE (
 )
 LANGUAGE plpgsql
 STABLE
+SECURITY DEFINER
+SET search_path = bloodbank, pg_catalog
 AS $$
 BEGIN
     IF p_daily_usage_estimate IS NULL OR p_daily_usage_estimate <= 0 THEN
@@ -235,12 +239,11 @@ COMMENT ON FUNCTION fn_stock_coverage_report(NUMERIC) IS
     'Estimates days of stock coverage and flags STOCKOUT/CRITICAL/LOW/HEALTHY categories.';
 
 -- =============================================================================
--- PROCEDURE 1: sp_expire_stale_units (INOUT + explicit cursor WITH HOLD + COMMIT)
+-- PROCEDURE 1: sp_expire_stale_units (INOUT + explicit cursor + batch COMMIT)
 -- Sweeps bags stuck in 'quarantine' or 'available' past their expiration time,
--- marks them 'expired' row by row via an explicit cursor, and commits in
--- batches of 100 rows so large sweeps do not hold long locks.
+-- marks them 'expired' row by row via an explicit cursor in batches of 100,
+-- closing the cursor before each COMMIT so large sweeps never hold long locks.
 -- Note: Must be called outside an explicit BEGIN...COMMIT block (autocommit).
---       Uses WITH HOLD because regular cursors close on COMMIT in PostgreSQL.
 -- =============================================================================
 CREATE OR REPLACE PROCEDURE sp_expire_stale_units(
     INOUT p_expired_count INTEGER DEFAULT 0
@@ -248,49 +251,53 @@ CREATE OR REPLACE PROCEDURE sp_expire_stale_units(
 LANGUAGE plpgsql
 AS $$
 DECLARE
-    cur_expired NO SCROLL CURSOR WITH HOLD FOR
+    cur_expired NO SCROLL CURSOR FOR
         SELECT unit_id
         FROM bloodbank.blood_units
         WHERE status IN ('quarantine', 'available')
           AND expires_at <= NOW()
-        ORDER BY expires_at ASC, unit_id ASC;
+        ORDER BY expires_at ASC, unit_id ASC
+        LIMIT 100
+        FOR UPDATE SKIP LOCKED;
 
-    v_unit_id   INTEGER;
-    v_batch_cnt INTEGER := 0;
+    v_unit_id     INTEGER;
+    v_fetched_cnt INTEGER;
 BEGIN
     p_expired_count := COALESCE(p_expired_count, 0);
 
-    OPEN cur_expired;
     LOOP
-        FETCH cur_expired INTO v_unit_id;
-        EXIT WHEN NOT FOUND;
+        v_fetched_cnt := 0;
 
-        -- Re-check status defensively (FOR UPDATE is disallowed with WITH HOLD)
-        UPDATE bloodbank.blood_units
-        SET status = 'expired',
-            updated_at = NOW()
-        WHERE unit_id = v_unit_id
-          AND status IN ('quarantine', 'available')
-          AND expires_at <= NOW();
+        OPEN cur_expired;
+        LOOP
+            FETCH cur_expired INTO v_unit_id;
+            EXIT WHEN NOT FOUND;
 
-        IF FOUND THEN
-            p_expired_count := p_expired_count + 1;
-            v_batch_cnt := v_batch_cnt + 1;
+            v_fetched_cnt := v_fetched_cnt + 1;
 
-            -- Commit periodically to release row locks in large maintenance runs
-            IF v_batch_cnt % 100 = 0 THEN
-                COMMIT;
+            UPDATE bloodbank.blood_units
+            SET status = 'expired',
+                updated_at = NOW()
+            WHERE unit_id = v_unit_id;
+
+            IF FOUND THEN
+                p_expired_count := p_expired_count + 1;
             END IF;
-        END IF;
+        END LOOP;
+        CLOSE cur_expired;
+
+        EXIT WHEN v_fetched_cnt = 0;
+
+        -- Commit each batch of up to 100 rows after closing the cursor
+        COMMIT;
     END LOOP;
 
-    CLOSE cur_expired;
     COMMIT;
 END;
 $$;
 
 COMMENT ON PROCEDURE sp_expire_stale_units(INOUT INTEGER) IS
-    'Expires overdue quarantine/available bags using a WITH HOLD cursor and batch COMMIT.';
+    'Expires overdue quarantine/available bags using an explicit cursor and batch COMMIT.';
 
 -- =============================================================================
 -- PROCEDURE 2: sp_allocate_unit_to_request (IN + OUT + FOR UPDATE + EXCEPTION)

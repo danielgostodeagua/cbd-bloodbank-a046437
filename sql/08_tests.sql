@@ -464,6 +464,7 @@ DECLARE
     v_donor_id  INTEGER;
     v_req_id    INTEGER;
     v_unit_id   INTEGER;
+    v_alloc_id  INTEGER;
 BEGIN
     SELECT donor_id INTO v_donor_id FROM donors WHERE donor_code = 'TEST-DNR-01';
     SELECT * INTO v_elig FROM fn_donor_eligibility_status(v_donor_id);
@@ -501,7 +502,7 @@ BEGIN
     SELECT request_id INTO v_req_id FROM blood_requests WHERE request_code = 'TEST-REQ-01';
     SELECT unit_id INTO v_unit_id FROM blood_units WHERE unit_code = 'TEST-UNIT-01';
     BEGIN
-        CALL sp_allocate_unit_to_request(v_req_id, v_unit_id, NULL);
+        CALL sp_allocate_unit_to_request(v_req_id, v_unit_id, v_alloc_id);
     EXCEPTION
         WHEN check_violation THEN
             v_caught_3 := TRUE;
@@ -522,6 +523,7 @@ $$;
 DO $$
 DECLARE
     v_cnt        BIGINT;
+    v_alloc_id   INTEGER;
     v_caught_tbl BOOLEAN := FALSE;
     v_caught_vw  BOOLEAN := FALSE;
     v_caught_sp  BOOLEAN := FALSE;
@@ -551,7 +553,7 @@ BEGIN
 
     -- Forbidden: mutating procedure
     BEGIN
-        CALL sp_allocate_unit_to_request(1, 1, NULL);
+        CALL sp_allocate_unit_to_request(1, 1, v_alloc_id);
     EXCEPTION
         WHEN insufficient_privilege THEN
             v_caught_sp := TRUE;
@@ -571,7 +573,7 @@ $$;
 ROLLBACK;
 
 -- -----------------------------------------------------------------------------
--- TEST 9 (TOP-LEVEL): sp_expire_stale_units (explicit cursor WITH HOLD + COMMIT)
+-- TEST 9 (TOP-LEVEL): sp_expire_stale_units (explicit cursor + batch COMMIT)
 -- Must execute outside an explicit BEGIN...ROLLBACK block because it calls COMMIT.
 -- -----------------------------------------------------------------------------
 INSERT INTO donors (
@@ -615,7 +617,7 @@ BEGIN
     IF v_status <> 'expired' THEN
         RAISE EXCEPTION 'FAIL [Test 9 sp_expire_stale_units]: expected expired, got %', v_status;
     END IF;
-    RAISE NOTICE 'PASS [Test 9]: sp_expire_stale_units (cursor WITH HOLD + batch COMMIT)';
+    RAISE NOTICE 'PASS [Test 9]: sp_expire_stale_units (explicit cursor + batch COMMIT)';
 END;
 $$;
 

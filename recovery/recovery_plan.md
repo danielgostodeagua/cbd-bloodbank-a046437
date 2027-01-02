@@ -46,12 +46,30 @@ A single PostgreSQL server is a single point of failure. In production, the prim
 ### Connection Pooling
 Regional centers, mobile blood drives, and hospital desks open many short-lived connections. Because PostgreSQL spawns one OS process per client connection, too many idle connections waste RAM and slow down context switching. Placing PgBouncer in front of PostgreSQL in transaction pooling mode multiplexes hundreds of client connections onto a small pool of active database backends (for example, 20 to 40).
 
-One caveat specific to this project: features tied to a session rather than a single transaction need care under transaction pooling. Specifically, `SET ROLE bloodbank_app` / `bloodbank_analyst` should use dedicated login roles mapped directly through PgBouncer rather than switching roles mid-session, and maintenance jobs using `WITH HOLD` cursors and internal `COMMIT` (such as `sp_expire_stale_units`) should connect directly to PostgreSQL or use a session-pooled endpoint.
+One caveat specific to this project: features tied to a session rather than a single transaction need care under transaction pooling. Specifically, `SET ROLE bloodbank_app` / `bloodbank_analyst` should use dedicated login roles mapped directly through PgBouncer rather than switching roles mid-session, and maintenance jobs that issue internal `COMMIT` batches (such as `sp_expire_stale_units`) should connect directly to PostgreSQL or use a session-pooled endpoint.
 
 ## 5. Tested Restore Evidence
 
-Run `./recovery/backup.sh` followed by `./recovery/restore.sh` against the populated PostgreSQL 18 instance and record the output table below before final submission.
+Backup and restore were executed locally against PostgreSQL 18.6 (`recovery/backup.sh` followed by `recovery/restore.sh`) on `2027-01-01`:
+
+- Archive: `bloodbank_db_20270101_235709.dump` (504 KB, 181 TOC entries)
+- Checksum verification: `bloodbank_db_20270101_235709.dump: OK`
+- Target database created and restored: `bloodbank_db_restore_test`
 
 ```text
-[Pending live execution against PostgreSQL 18 bloodbank_db]
+TABLE                        SOURCE     RESTORED STATUS
+---------------------- ------------ ------------ ------
+audit_log                        18           18 MATCH
+blood_compatibility              27           27 MATCH
+blood_groups                      8            8 MATCH
+blood_requests                  400          400 MATCH
+blood_units                   12603        12603 MATCH
+collection_centers               12           12 MATCH
+donations                      6000         6000 MATCH
+donors                         4000         4000 MATCH
+hospitals                        15           15 MATCH
+request_allocations             582          582 MATCH
+storage_units                    24           24 MATCH
+
+Restore verification PASSED: all 11 tables match 'bloodbank_db'.
 ```
